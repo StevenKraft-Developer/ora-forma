@@ -9,6 +9,7 @@ class UserProfileProvider extends ChangeNotifier {
   UserProfile? _profile;
   String? _uid;
   bool _isLoading = false;
+  bool _isSaving = false; // NEW
   bool _isDisposed = false;
   int _requestVersion = 0;
 
@@ -17,6 +18,7 @@ class UserProfileProvider extends ChangeNotifier {
 
   UserProfile? get profile => _profile;
   bool get isLoading => _isLoading;
+  bool get isSaving => _isSaving; // NEW
   bool get isOnboardingComplete => _profile?.onboardingComplete ?? false;
 
   bool _isCurrentRequest(int version, String uid) {
@@ -31,6 +33,7 @@ class UserProfileProvider extends ChangeNotifier {
     _uid = uid;
     _profile = null;
     _isLoading = true;
+    _isSaving = false; // NEW
     notifyListeners();
 
     try {
@@ -98,6 +101,44 @@ class UserProfileProvider extends ChangeNotifier {
     }
   }
 
+  // NEW
+  Future<void> updateDisplayName(String displayName) async {
+    if (_isDisposed) return;
+
+    final uid = _uid;
+    final current = _profile;
+
+    if (uid == null || current == null || current.uid != uid) {
+      throw StateError('No profile is loaded.');
+    }
+
+    if (_isSaving) {
+      throw StateError('A profile update is already in progress.');
+    }
+
+    final normalized = displayName.trim();
+    final version = _requestVersion;
+
+    _isSaving = true;
+    notifyListeners();
+
+    try {
+      await _profileService.updateDisplayName(
+        uid: uid,
+        displayName: normalized,
+      );
+
+      if (!_isCurrentRequest(version, uid)) return;
+
+      _profile = _profile?.copyWith(displayName: normalized);
+    } finally {
+      if (_isCurrentRequest(version, uid)) {
+        _isSaving = false;
+        notifyListeners();
+      }
+    }
+  }
+
   void clear() {
     if (_isDisposed) return;
 
@@ -105,6 +146,7 @@ class UserProfileProvider extends ChangeNotifier {
     _uid = null;
     _profile = null;
     _isLoading = false;
+    _isSaving = false; // NEW
     notifyListeners();
   }
 
