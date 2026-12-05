@@ -38,4 +38,33 @@ class UserProfileService {
   Future<void> saveProfile(UserProfile profile) async {
     await _users.doc(profile.uid).set(profile.toMap(), SetOptions(merge: true));
   }
+
+  Future<void> updateDisplayName({
+    required String uid,
+    required String displayName,
+  }) async {
+    if (uid.isEmpty || uid.contains('/')) {
+      throw ArgumentError.value(uid, 'uid', 'Invalid user ID.');
+    }
+
+    final normalizedName = displayName.trim();
+
+    if (normalizedName.isEmpty) {
+      throw ArgumentError.value(
+        displayName,
+        'displayName',
+        'Display name cannot be empty.',
+      );
+    }
+
+    if (normalizedName.runes.length > 80) {
+      throw ArgumentError.value(
+        displayName,
+        'displayName',
+        'Display name must be 80 characters or fewer.',
+      );
+    }
+
+    await _users.doc(uid).update({'displayName': normalizedName});
+  }
 }

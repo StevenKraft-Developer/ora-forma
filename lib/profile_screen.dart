@@ -4,6 +4,8 @@ import 'providers/auth_provider.dart';
 import 'colors.dart';
 import 'providers/progress_provider.dart';
 import 'screens/habits/manage_habits_screen.dart';
+import 'screens/profile/profile_details_screen.dart';
+import 'providers/user_profile_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -137,11 +139,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: 'Profile Details',
                     subtitle: 'Name, email, and account info',
                     onTap: () {
-                      _showSimpleSheet(
-                        context,
-                        title: 'Profile Details',
-                        message:
-                            'Profile editing can be connected once user accounts are added.',
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const ProfileDetailsScreen(),
+                        ),
                       );
                     },
                   ),
@@ -364,6 +365,9 @@ class _ProfileHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final profile = context.watch<UserProfileProvider>().profile;
+    final name = profile?.displayName.trim() ?? '';
+    final email = profile?.email ?? '';
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -404,7 +408,9 @@ class _ProfileHeaderCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Your Profile',
+                  name.isNotEmpty ? name : 'Your Profile',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.headlineSmall?.copyWith(
                     color: Colors.white,
                     fontWeight: FontWeight.w800,
@@ -412,7 +418,11 @@ class _ProfileHeaderCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Manage your preferences, account details, and app settings.',
+                  email.isNotEmpty
+                      ? email
+                      : 'Manage your preferences, account details, and app settings.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: textTheme.bodyMedium?.copyWith(
                     color: Colors.white.withValues(alpha: 0.88),
                     height: 1.45,
