@@ -90,10 +90,7 @@ Future<void> main() async {
           update: (_, authProvider, groupProvider) {
             final groups = groupProvider!;
 
-            groups.syncAccount(
-              uid: useFirebaseEmulators ? authProvider.user?.uid : null,
-            );
-
+            groups.syncAccount(uid: authProvider.user?.uid);
             return groups;
           },
         ),

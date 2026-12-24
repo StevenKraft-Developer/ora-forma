@@ -12,11 +12,6 @@ import 'widgets/leave_group_dialog.dart';
 class GroupScreen extends StatelessWidget {
   const GroupScreen({super.key});
 
-  static const _useFirebaseEmulators = bool.fromEnvironment(
-    'USE_FIREBASE_EMULATORS',
-    defaultValue: false,
-  );
-
   Future<void> _createGroup(BuildContext context) async {
     final auth = context.read<AuthProvider>();
     final provider = context.read<GroupProvider>();
@@ -175,23 +170,6 @@ class GroupScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!_useFirebaseEmulators) {
-      return const Scaffold(
-        backgroundColor: OraColors.background,
-        body: SafeArea(
-          child: Center(
-            child: Padding(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Groups are not available in this build yet.',
-                textAlign: TextAlign.center,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
     final provider = context.watch<GroupProvider>();
     final textTheme = Theme.of(context).textTheme;
     final selectedGroup = provider.selectedGroup;
