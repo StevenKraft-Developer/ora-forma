@@ -6,6 +6,8 @@ import 'providers/progress_provider.dart';
 import 'screens/habits/manage_habits_screen.dart';
 import 'screens/profile/profile_details_screen.dart';
 import 'providers/user_profile_provider.dart';
+import 'screens/profile/about_ora_forma_sheet.dart';
+import 'screens/profile/help_support_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -153,12 +155,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: 'About Ora Forma',
                     subtitle: 'Version, mission, and app information',
                     onTap: () {
-                      _showSimpleSheet(
-                        context,
-                        title: 'About Ora Forma',
-                        message:
-                            'Ora Forma is your Catholic habit companion for consistency, discipline, and formation.',
-                      );
+                      showAboutOraFormaSheet(context);
                     },
                   ),
                   const Divider(height: 1),
@@ -168,11 +165,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     title: 'Help & Support',
                     subtitle: 'Get help with using the app',
                     onTap: () {
-                      _showSimpleSheet(
-                        context,
-                        title: 'Help & Support',
-                        message:
-                            'Support options can be added later, such as email, FAQ, or mentor resources.',
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HelpSupportScreen(),
+                        ),
                       );
                     },
                   ),
