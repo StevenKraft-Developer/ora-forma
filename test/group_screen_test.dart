@@ -9,11 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-const _emulatorMode = bool.fromEnvironment(
-  'USE_FIREBASE_EMULATORS',
-  defaultValue: false,
-);
-
 class _FakeGroupService implements GroupService {
   final loads = <Completer<List<Group>>>[];
 
@@ -73,21 +68,6 @@ Future<void> _pumpScreen(WidgetTester tester, GroupProvider provider) async {
 }
 
 void main() {
-  testWidgets(
-    'non-emulator build shows unavailable without needing a provider',
-    (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: GroupScreen()));
-
-      expect(
-        find.text('Groups are not available in this build yet.'),
-        findsOneWidget,
-      );
-      expect(find.byTooltip('Refresh groups'), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-    skip: _emulatorMode,
-  );
-
   group('emulator membership screen', () {
     late _FakeGroupService service;
     late GroupProvider provider;
@@ -253,5 +233,5 @@ void main() {
       expect(service.loads, isEmpty);
       expect(tester.takeException(), isNull);
     });
-  }, skip: !_emulatorMode);
+  });
 }

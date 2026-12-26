@@ -18,11 +18,6 @@ import 'package:provider/provider.dart';
 import 'package:catholic_habits/models/group_invitation.dart';
 import 'package:catholic_habits/widgets/group_invitation_dialog.dart';
 
-const _emulatorMode = bool.fromEnvironment(
-  'USE_FIREBASE_EMULATORS',
-  defaultValue: false,
-);
-
 class _FakeAuthService implements AuthService {
   final controller = StreamController<AppUser?>.broadcast(sync: true);
 
@@ -669,5 +664,5 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
-  }, skip: !_emulatorMode);
+  });
 }

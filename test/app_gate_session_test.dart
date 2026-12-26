@@ -14,6 +14,8 @@ import 'package:catholic_habits/models/habit.dart';
 import 'package:catholic_habits/providers/habit_provider.dart';
 import 'package:catholic_habits/main_navigation_screen.dart';
 import 'package:catholic_habits/providers/progress_provider.dart';
+import 'package:catholic_habits/providers/group_provider.dart';
+import 'package:catholic_habits/services/group_service.dart';
 
 class _FakeAuthProvider extends ChangeNotifier implements AuthProvider {
   AppUser _currentUser = const AppUser(
@@ -157,6 +159,15 @@ class _FakeProgressProvider extends ChangeNotifier implements ProgressProvider {
   }
 }
 
+class _FakeGroupService implements GroupService {
+  @override
+  dynamic noSuchMethod(Invocation invocation) {
+    throw UnsupportedError(
+      'Unexpected GroupService call: ${invocation.memberName}',
+    );
+  }
+}
+
 class _GateHarness {
   final auth = _FakeAuthProvider();
   final service = _FakeProfileService();
@@ -173,6 +184,7 @@ class _GateHarness {
   }
 
   late final profiles = UserProfileProvider(profileService: service);
+  late final groups = GroupProvider(_FakeGroupService());
 
   Future<void> completeCurrentProfile(WidgetTester tester) async {
     service.requests.last.completer.complete(_profile(auth.user!.uid));
@@ -189,6 +201,7 @@ class _GateHarness {
           ChangeNotifierProvider<UserProfileProvider>.value(value: profiles),
           ChangeNotifierProvider<HabitProvider>.value(value: habits),
           ChangeNotifierProvider<ProgressProvider>.value(value: progress),
+          ChangeNotifierProvider<GroupProvider>.value(value: groups),
         ],
         child: MaterialApp(home: AppGate(loadHabitOnboarding: loadOnboarding)),
       ),
@@ -212,6 +225,7 @@ class _GateHarness {
     auth.dispose();
     habits.dispose();
     progress.dispose();
+    groups.dispose();
   }
 }
 
