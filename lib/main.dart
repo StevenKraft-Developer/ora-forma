@@ -16,7 +16,9 @@ import 'services/auth_service.dart';
 import 'services/firestore_habit_service.dart';
 import 'services/firestore_progress_service.dart';
 import 'services/user_profile_service.dart';
+import 'providers/group_habit_provider.dart';
 import 'providers/group_provider.dart';
+import 'services/firestore_group_habit_service.dart';
 import 'services/firestore_group_service.dart';
 import 'services/group_service.dart';
 
@@ -95,6 +97,26 @@ Future<void> main() async {
           },
         ),
 
+        ChangeNotifierProxyProvider2<
+          AuthProvider,
+          GroupProvider,
+          GroupHabitProvider
+        >(
+          create: (_) => GroupHabitProvider(FirestoreGroupHabitService()),
+          update: (_, authProvider, groupProvider, groupHabitProvider) {
+            final groupHabits = groupHabitProvider!;
+
+            groupHabits.sync(
+              uid: authProvider.user?.uid,
+              groups: groupProvider.groups,
+              groupsFailed:
+                  !groupProvider.isLoaded && groupProvider.errorMessage != null,
+            );
+
+            return groupHabits;
+          },
+        ),
+
         ChangeNotifierProxyProvider<AuthProvider, HabitProvider>(
           create: (_) => HabitProvider(FirestoreHabitService()),
           update: (_, authProvider, habitProvider) {
@@ -110,19 +132,21 @@ Future<void> main() async {
           },
         ),
 
-        ChangeNotifierProxyProvider2<
+        ChangeNotifierProxyProvider3<
           AuthProvider,
           HabitProvider,
+          GroupHabitProvider,
           ProgressProvider
         >(
           create: (_) => ProgressProvider(FirestoreProgressService()),
-          update: (_, authProvider, habitProvider, progressProvider) {
+          update: (_, auth, habitProvider, groupHabits, progressProvider) {
             final progress = progressProvider!;
 
             progress.syncAccount(
-              uid: authProvider.user?.uid,
+              uid: auth.user?.uid,
               activeHabits: habitProvider.activeHabits,
               habitsReady: habitProvider.isLoaded,
+              groupHabits: groupHabits.allHabits,
             );
 
             return progress;

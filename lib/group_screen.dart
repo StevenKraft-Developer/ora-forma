@@ -6,6 +6,7 @@ import 'colors.dart';
 import 'models/group.dart';
 import 'providers/group_provider.dart';
 import 'widgets/join_group_dialog.dart';
+import 'widgets/group_habits_card.dart';
 import 'widgets/group_invitation_dialog.dart';
 import 'widgets/leave_group_dialog.dart';
 
@@ -320,6 +321,8 @@ class GroupScreen extends StatelessWidget {
               if (selectedGroup != null) ...[
                 const SizedBox(height: 16),
                 _GroupDetailsCard(group: selectedGroup),
+                const SizedBox(height: 12),
+                GroupHabitsCard(group: selectedGroup),
                 if (selectedGroup.isOwner) ...[
                   const SizedBox(height: 12),
                   Align(

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/daily_progress.dart';
+import '../models/group_habit.dart';
 import '../models/habit.dart';
 import '../services/firestore_progress_service.dart';
 
@@ -27,12 +28,16 @@ class ProgressProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   List<Habit> _activeHabits = [];
 
-  /// The current active habit list. Read-only outside this provider.
-  /// Screens that need this list should read from HabitProvider.activeHabits
-  /// directly (Task 8); this getter exists so existing progress calculations
-  /// and screen references that use progress.habits keep compiling during
-  /// the transition.
-  List<Habit> get habits => List.unmodifiable(_activeHabits);
+  /// Habits set by the user's groups, archived ones included. Archived habits
+  /// still matter for days when they were active.
+  List<GroupHabit> _groupHabits = [];
+
+  /// The user's whole active routine: personal habits, then group habits.
+  List<Habit> get habits => List.unmodifiable([
+    ..._activeHabits,
+    for (final groupHabit in _groupHabits)
+      if (!groupHabit.isArchived) groupHabit.habit,
+  ]);
 
   /// Called by the ChangeNotifierProxyProvider in main.dart whenever
   /// HabitProvider notifies. Updates the active habit list and triggers a
@@ -45,17 +50,22 @@ class ProgressProvider extends ChangeNotifier {
     required String? uid,
     required List<Habit> activeHabits,
     required bool habitsReady,
+    List<GroupHabit> groupHabits = const [],
   }) {
     if (_isDisposed) return;
 
     final accountChanged = _uid != uid;
     final nextHabits = uid == null ? <Habit>[] : List<Habit>.from(activeHabits);
+    final nextGroupHabits = uid == null
+        ? <GroupHabit>[]
+        : List<GroupHabit>.from(groupHabits);
     final nextReady = uid != null && habitsReady;
 
     final inputsChanged =
         accountChanged ||
         _habitsReady != nextReady ||
-        !listEquals(_activeHabits, nextHabits);
+        !listEquals(_activeHabits, nextHabits) ||
+        !listEquals(_groupHabits, nextGroupHabits);
 
     if (accountChanged) {
       _sessionVersion++;
@@ -68,6 +78,7 @@ class ProgressProvider extends ChangeNotifier {
     }
 
     _activeHabits = nextHabits;
+    _groupHabits = nextGroupHabits;
     _habitsReady = nextReady;
 
     if (_isLoaded) {
@@ -104,7 +115,7 @@ class ProgressProvider extends ChangeNotifier {
 
   /// Derives selectable completions without changing stored history.
   void _refreshActiveCompletions() {
-    final activeIds = _activeHabits.map((habit) => habit.id).toSet();
+    final activeIds = habits.map((habit) => habit.id).toSet();
     final savedIds =
         _historyByDate[todayKey]?.completedHabitIds ?? const <String>[];
 
@@ -121,9 +132,9 @@ class ProgressProvider extends ChangeNotifier {
       Map.unmodifiable(_historyByDate);
 
   int get completedCount => _completedHabitIds.length;
-  int get totalCount => _activeHabits.length;
+  int get totalCount => habits.length;
   double get completionPercent =>
-      _activeHabits.isEmpty ? 0 : completedCount / totalCount;
+      totalCount == 0 ? 0 : completedCount / totalCount;
 
   int currentStreakForHabit(String habitId) {
     final now = DateTime.now();
@@ -147,106 +158,81 @@ class ProgressProvider extends ChangeNotifier {
   }
 
   int longestStreakForHabit(String habitId) {
-    final completedDates =
-        _historyByDate.values
-            .where((progress) => progress.completedHabitIds.contains(habitId))
-            .map((progress) {
-              final parts = progress.dateKey.split('-');
-              return DateTime(
-                int.parse(parts[0]),
-                int.parse(parts[1]),
-                int.parse(parts[2]),
-              );
-            })
-            .toList()
-          ..sort();
-
-    if (completedDates.isEmpty) return 0;
-
-    int longest = 1;
-    int current = 1;
-
-    for (int i = 1; i < completedDates.length; i++) {
-      final previous = completedDates[i - 1];
-      final currentDate = completedDates[i];
-      final difference = currentDate.difference(previous).inDays;
-
-      if (difference == 1) {
-        current++;
-        if (current > longest) {
-          longest = current;
-        }
-      } else if (difference > 1) {
-        current = 1;
-      }
-    }
-
-    return longest;
+    return _longestRun(
+      (progress) => progress.completedHabitIds.contains(habitId),
+    );
   }
 
-  int currentStreakForHabits(List<String> habitIds) {
-    if (habitIds.isEmpty) return 0;
-
+  /// Consecutive days, up to today, on which the whole routine was completed.
+  int get currentRuleStreak {
     final now = DateTime.now();
     int streak = 0;
 
     for (int i = 0; i < 365; i++) {
       final date = DateTime(now.year, now.month, now.day - i);
-      final key = _dateKeyFor(date);
-      final progress = _historyByDate[key];
-      final completedIds = progress?.completedHabitIds ?? const <String>[];
 
-      final completedAll = habitIds.every((id) => completedIds.contains(id));
-
-      if (completedAll) {
-        streak++;
-      } else {
-        break;
-      }
+      if (!_isRuleCompleteOn(date)) break;
+      streak++;
     }
 
     return streak;
   }
 
-  int longestStreakForHabits(List<String> habitIds) {
-    if (habitIds.isEmpty) return 0;
+  int get longestRuleStreak {
+    return _longestRun(
+      (progress) => _isRuleCompleteOn(DateTime.parse(progress.dateKey)),
+    );
+  }
 
-    final completedDates =
-        _historyByDate.values
-            .where(
-              (progress) => habitIds.every(
-                (id) => progress.completedHabitIds.contains(id),
-              ),
-            )
-            .map((progress) {
-              final parts = progress.dateKey.split('-');
-              return DateTime(
-                int.parse(parts[0]),
-                int.parse(parts[1]),
-                int.parse(parts[2]),
-              );
-            })
-            .toList()
-          ..sort();
+  /// Personal habits use today's active list. Group habits count only on days
+  /// they were required, so the owner's changes never rewrite past streaks.
+  bool _isRuleCompleteOn(DateTime date) {
+    final completed = _completedIdsOn(date);
 
-    if (completedDates.isEmpty) return 0;
+    return completed.any(_trackedIdsOn(date).contains) &&
+        _requiredIdsOn(date).every(completed.contains);
+  }
 
-    int longest = 1;
-    int current = 1;
+  Set<String> _completedIdsOn(DateTime date) {
+    return {...?_historyByDate[_dateKeyFor(date)]?.completedHabitIds};
+  }
 
-    for (int i = 1; i < completedDates.length; i++) {
-      final previous = completedDates[i - 1];
-      final currentDate = completedDates[i];
-      final difference = currentDate.difference(previous).inDays;
+  Set<String> _requiredIdsOn(DateTime date) => {
+    for (final habit in _activeHabits) habit.id,
+    for (final groupHabit in _groupHabits)
+      if (groupHabit.isRequiredOn(date)) groupHabit.id,
+  };
 
-      if (difference == 1) {
-        current++;
-        if (current > longest) {
-          longest = current;
-        }
-      } else if (difference > 1) {
-        current = 1;
-      }
+  /// Required habits, plus optional group habits the user completed anyway.
+  Set<String> _trackedIdsOn(DateTime date) {
+    final completed = _completedIdsOn(date);
+
+    return {
+      ..._requiredIdsOn(date),
+      for (final groupHabit in _groupHabits)
+        if (completed.contains(groupHabit.id)) groupHabit.id,
+    };
+  }
+
+  /// The most consecutive days in the loaded history that match [test].
+  int _longestRun(bool Function(DailyProgress progress) test) {
+    // UTC days are always 24 hours, so clock changes cannot hide a day.
+    final dates = [
+      for (final progress in _historyByDate.values)
+        if (test(progress)) DateTime.parse('${progress.dateKey}T00:00:00Z'),
+    ]..sort();
+
+    int longest = 0;
+    int current = 0;
+    DateTime? previous;
+
+    for (final date in dates) {
+      final isNextDay =
+          previous != null && date.difference(previous).inDays == 1;
+
+      current = isNextDay ? current + 1 : 1;
+      if (current > longest) longest = current;
+      previous = date;
     }
 
     return longest;
@@ -254,9 +240,8 @@ class ProgressProvider extends ChangeNotifier {
 
   String get todayKey => _dateKeyFor(DateTime.now());
   DateTime _startOfWeekSunday(DateTime date) {
-    final normalized = DateTime(date.year, date.month, date.day);
     final daysFromSunday = date.weekday % 7;
-    return normalized.subtract(Duration(days: daysFromSunday));
+    return DateTime(date.year, date.month, date.day - daysFromSunday);
   }
 
   bool isHabitCompleted(String habitId) {
@@ -291,7 +276,7 @@ class ProgressProvider extends ChangeNotifier {
 
     final start = DateTime(today.year, today.month, today.day - daysFromSunday);
 
-    final activeIds = _activeHabits.map((habit) => habit.id).toSet();
+    final activeIds = habits.map((habit) => habit.id).toSet();
 
     var activeDays = 0;
     var checkIns = 0;
@@ -316,29 +301,31 @@ class ProgressProvider extends ChangeNotifier {
     );
   }
 
+  /// Sunday through today.
+  Iterable<DateTime> get _daysElapsedThisWeek {
+    final now = DateTime.now();
+    final start = _startOfWeekSunday(now);
+
+    return [
+      for (int i = 0; i <= now.weekday % 7; i++)
+        DateTime(start.year, start.month, start.day + i),
+    ];
+  }
+
   int get completedThisWeek {
-    final startOfWeek = _startOfWeekSunday(DateTime.now());
-    int total = 0;
-
-    for (int i = 0; i < 7; i++) {
-      final date = DateTime(
-        startOfWeek.year,
-        startOfWeek.month,
-        startOfWeek.day + i,
-      );
-      final key = _dateKeyFor(date);
-      total += _historyByDate[key]?.completedHabitIds.length ?? 0;
-    }
-
-    return total;
+    return _daysElapsedThisWeek.fold(
+      0,
+      (total, date) =>
+          total +
+          _completedIdsOn(date).intersection(_trackedIdsOn(date)).length,
+    );
   }
 
   int get totalThisWeek {
-    if (_activeHabits.isEmpty) return 0;
-    // Use days elapsed this week (Sun=1 … Sat=7) so the denominator reflects
-    // what was actually trackable, not a fixed 7×N.
-    final daysElapsed = (DateTime.now().weekday % 7) + 1;
-    return _activeHabits.length * daysElapsed;
+    return _daysElapsedThisWeek.fold(
+      0,
+      (total, date) => total + _trackedIdsOn(date).length,
+    );
   }
 
   double get weeklyCompletionPercent =>
@@ -364,43 +351,7 @@ class ProgressProvider extends ChangeNotifier {
   }
 
   int get longestStreak {
-    if (_historyByDate.isEmpty) return 0;
-
-    final completedDates =
-        _historyByDate.values
-            .where((progress) => progress.completedHabitIds.isNotEmpty)
-            .map((progress) {
-              final parts = progress.dateKey.split('-');
-              return DateTime(
-                int.parse(parts[0]),
-                int.parse(parts[1]),
-                int.parse(parts[2]),
-              );
-            })
-            .toList()
-          ..sort();
-
-    if (completedDates.isEmpty) return 0;
-
-    int longest = 1;
-    int current = 1;
-
-    for (int i = 1; i < completedDates.length; i++) {
-      final previous = completedDates[i - 1];
-      final currentDate = completedDates[i];
-      final difference = currentDate.difference(previous).inDays;
-
-      if (difference == 1) {
-        current++;
-        if (current > longest) {
-          longest = current;
-        }
-      } else if (difference > 1) {
-        current = 1;
-      }
-    }
-
-    return longest;
+    return _longestRun((progress) => progress.completedHabitIds.isNotEmpty);
   }
 
   Future<void> loadTodayProgress() async {
@@ -461,7 +412,7 @@ class ProgressProvider extends ChangeNotifier {
       throw StateError('Progress is not ready yet. Please try again shortly.');
     }
 
-    if (!_activeHabits.any((habit) => habit.id == habitId)) {
+    if (!habits.any((habit) => habit.id == habitId)) {
       return;
     }
 
