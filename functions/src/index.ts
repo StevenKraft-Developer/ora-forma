@@ -9,9 +9,13 @@
 
 import {initializeApp} from "firebase-admin/app";
 import {
+  type CollectionReference,
+  type DocumentReference,
+  type DocumentSnapshot,
   FieldValue,
   getFirestore,
   Timestamp,
+  type Transaction,
 } from "firebase-admin/firestore";
 import {setGlobalOptions} from "firebase-functions";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
@@ -481,5 +485,309 @@ export const leaveGroup = onCall(
         "The group could not be left. Please try again.",
       );
     }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Group habits
+//
+// Stored at groups/{groupId}/habits/{habitId}. Members may read them; only the
+// functions below may write them. Members' check-ins are never stored here:
+// they stay in each member's own private daily logs.
+// ---------------------------------------------------------------------------
+
+const MAX_GROUP_HABITS = 50;
+const GROUP_HABIT_DELETE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
+
+/** A span during which a habit was active. `to` is null while it still is. */
+interface ActivePeriod {
+  from: Timestamp;
+  to: Timestamp | null;
+}
+
+function requireInput(data: unknown): Record<string, unknown> {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    throw new HttpsError("invalid-argument", "Provide valid habit details.");
+  }
+
+  return data as Record<string, unknown>;
+}
+
+function requireDocumentId(
+  input: Record<string, unknown>,
+  field: "groupId" | "habitId",
+): string {
+  const value = input[field];
+
+  if (typeof value !== "string" || !DOCUMENT_ID_PATTERN.test(value)) {
+    throw new HttpsError("invalid-argument", `Provide a valid ${field}.`);
+  }
+
+  return value;
+}
+
+function validateHabitText(input: Record<string, unknown>): {
+  title: string;
+  description: string | null;
+} {
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+
+  if (title.length < 1 || title.length > 100) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Habit title must contain between 1 and 100 characters.",
+    );
+  }
+
+  const rawDescription = input.description ?? null;
+
+  if (rawDescription !== null && typeof rawDescription !== "string") {
+    throw new HttpsError(
+      "invalid-argument",
+      "Habit description must be text.",
+    );
+  }
+
+  const description = rawDescription?.trim() ?? "";
+
+  if (description.length > 300) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Habit description must contain no more than 300 characters.",
+    );
+  }
+
+  return {title, description: description === "" ? null : description};
+}
+
+/** Runs a group habit change after confirming the caller owns the group. */
+async function runAsGroupOwner<T>(
+  operation: string,
+  uid: string,
+  groupId: string,
+  change: (
+    transaction: Transaction,
+    habitsRef: CollectionReference,
+  ) => Promise<T>,
+): Promise<T> {
+  const groupRef = db.collection("groups").doc(groupId);
+
+  try {
+    return await db.runTransaction(async (transaction) => {
+      const group = await transaction.get(groupRef);
+      const membership = await transaction.get(
+        groupRef.collection("members").doc(uid),
+      );
+
+      if (
+        !group.exists ||
+        group.get("ownerUid") !== uid ||
+        !membership.exists ||
+        membership.get("role") !== "owner"
+      ) {
+        throw new HttpsError(
+          "permission-denied",
+          "Only the group owner can manage group habits.",
+        );
+      }
+
+      return change(transaction, groupRef.collection("habits"));
+    });
+  } catch (error) {
+    if (error instanceof HttpsError) {
+      throw error;
+    }
+
+    logger.error(`${operation} failed`, {groupId, error});
+
+    throw new HttpsError(
+      "internal",
+      "The group habit could not be changed. Please try again.",
+    );
+  }
+}
+
+async function requireHabit(
+  transaction: Transaction,
+  habitRef: DocumentReference,
+): Promise<DocumentSnapshot> {
+  const habit = await transaction.get(habitRef);
+
+  if (!habit.exists) {
+    throw new HttpsError("not-found", "This group habit no longer exists.");
+  }
+
+  return habit;
+}
+
+function requireSignedIn(uid: string | undefined): string {
+  if (!uid) {
+    throw new HttpsError(
+      "unauthenticated",
+      "Sign in before managing group habits.",
+    );
+  }
+
+  return uid;
+}
+
+export const createGroupHabit = onCall(
+  async (request): Promise<{habitId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const {title, description} = validateHabitText(input);
+
+    return runAsGroupOwner(
+      "createGroupHabit",
+      uid,
+      groupId,
+      async (transaction, habitsRef) => {
+        const existing = await transaction.get(habitsRef);
+
+        if (existing.size >= MAX_GROUP_HABITS) {
+          throw new HttpsError(
+            "failed-precondition",
+            `A group can have at most ${MAX_GROUP_HABITS} habits, ` +
+              "including archived ones.",
+          );
+        }
+
+        const sortOrder = existing.docs.reduce(
+          (next, habit) => Math.max(next, Number(habit.get("sortOrder")) + 1),
+          0,
+        );
+
+        const now = Timestamp.now();
+        const habitRef = habitsRef.doc();
+
+        transaction.create(habitRef, {
+          title,
+          description,
+          sortOrder,
+          isArchived: false,
+          activePeriods: [{from: now, to: null}],
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        return {habitId: habitRef.id};
+      },
+    );
+  },
+);
+
+export const updateGroupHabit = onCall(
+  async (request): Promise<{habitId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const habitId = requireDocumentId(input, "habitId");
+    const {title, description} = validateHabitText(input);
+
+    return runAsGroupOwner(
+      "updateGroupHabit",
+      uid,
+      groupId,
+      async (transaction, habitsRef) => {
+        const habitRef = habitsRef.doc(habitId);
+        await requireHabit(transaction, habitRef);
+
+        transaction.update(habitRef, {
+          title,
+          description,
+          updatedAt: Timestamp.now(),
+        });
+
+        return {habitId};
+      },
+    );
+  },
+);
+
+export const setGroupHabitArchived = onCall(
+  async (request): Promise<{habitId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const habitId = requireDocumentId(input, "habitId");
+    const archived = input.archived;
+
+    if (typeof archived !== "boolean") {
+      throw new HttpsError(
+        "invalid-argument",
+        "Say whether the habit should be archived.",
+      );
+    }
+
+    return runAsGroupOwner(
+      "setGroupHabitArchived",
+      uid,
+      groupId,
+      async (transaction, habitsRef) => {
+        const habitRef = habitsRef.doc(habitId);
+        const habit = await requireHabit(transaction, habitRef);
+
+        // Repeating a request must not add or move an active period.
+        if (habit.get("isArchived") === archived) {
+          return {habitId};
+        }
+
+        const now = Timestamp.now();
+        const periods = habit.get("activePeriods") as ActivePeriod[];
+
+        const activePeriods: ActivePeriod[] = archived
+          ? periods.map((period) =>
+            period.to === null ? {from: period.from, to: now} : period,
+          )
+          : [...periods, {from: now, to: null}];
+
+        transaction.update(habitRef, {
+          isArchived: archived,
+          activePeriods,
+          updatedAt: now,
+        });
+
+        return {habitId};
+      },
+    );
+  },
+);
+
+/** Permanent removal, for mistakes only. Older habits must be archived. */
+export const deleteGroupHabit = onCall(
+  async (request): Promise<{habitId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const habitId = requireDocumentId(input, "habitId");
+
+    return runAsGroupOwner(
+      "deleteGroupHabit",
+      uid,
+      groupId,
+      async (transaction, habitsRef) => {
+        const habitRef = habitsRef.doc(habitId);
+        const habit = await requireHabit(transaction, habitRef);
+        const createdAt = habit.get("createdAt") as Timestamp;
+
+        if (Date.now() - createdAt.toMillis() > GROUP_HABIT_DELETE_WINDOW_MS) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Only a habit added in the last 24 hours can be deleted. " +
+              "Archive it instead.",
+          );
+        }
+
+        transaction.delete(habitRef);
+
+        return {habitId};
+      },
+    );
   },
 );

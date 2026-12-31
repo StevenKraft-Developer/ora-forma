@@ -3,7 +3,7 @@
     "scripts": {
     "build": "tsc",
     "build:watch": "tsc --watch",
-    "test:group": "node --test --test-concurrency=1 test/create_group.test.cjs",
+    "test:group": "node --test --test-concurrency=1 test/create_group.test.cjs test/group_habits.test.cjs",
     "serve": "npm run build && firebase emulators:start --only functions",
     "shell": "npm run build && firebase functions:shell",
     "start": "npm run shell",

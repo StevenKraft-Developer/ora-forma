@@ -33,6 +33,13 @@ service cloud.firestore {
             && request.auth.uid == memberUid;
         allow write: if false;
       }
+
+      // Members see the shared habits. Changes go through the backend, which
+      // verifies ownership. Check-ins stay in each user's private daily logs.
+      match /habits/{habitId} {
+        allow read: if isGroupMember(groupId);
+        allow write: if false;
+      }
     }
 
     // Invite validation and management belong to the backend.

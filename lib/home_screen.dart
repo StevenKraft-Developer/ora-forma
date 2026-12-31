@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'colors.dart';
 import 'package:provider/provider.dart';
+import 'models/group.dart';
+import 'models/habit.dart';
+import 'providers/group_habit_provider.dart';
 import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
 
@@ -213,6 +216,13 @@ class _TodaySection extends StatelessWidget {
 
     final habits = habitProvider.activeHabits;
 
+    // Nullable so Home can be tested without group habits.
+    final groupHabits = context.watch<GroupHabitProvider?>();
+    final groupsWithHabits = [
+      for (final group in groupHabits?.groups ?? const <Group>[])
+        if (groupHabits!.activeHabits(group.id).isNotEmpty) group,
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -244,6 +254,20 @@ class _TodaySection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 10),
+        if (groupHabits?.hasLoadError ?? false)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 10),
+            child: Text(
+              'Some group habits could not be loaded. '
+              'Open the Group tab to try again.',
+            ),
+          ),
+        for (final group in groupsWithHabits) ...[
+          _RoutineHeading('Group · ${group.name}'),
+          for (final groupHabit in groupHabits!.activeHabits(group.id))
+            _habitCard(context, groupHabit.habit, progress),
+        ],
+        if (groupsWithHabits.isNotEmpty) const _RoutineHeading('Personal'),
         if (habits.isEmpty)
           Padding(
             padding: const EdgeInsets.all(24),
@@ -255,36 +279,66 @@ class _TodaySection extends StatelessWidget {
             ),
           )
         else
-          for (final habit in habits) ...[
-            _HabitCard(
-              key: ValueKey('home-habit-${habit.id}'),
-              icon: switch (habit.id) {
-                'morning_prayer' => '🙏',
-                'bible_reading' => '📖',
-                'clean_eating' => '🥣',
-                'exercise_30' => '🏃',
-                'evening_reflection' => '🌙',
-                _ => '✓',
-              },
-              iconBackground: const LinearGradient(
-                colors: [Color(0xFFF7F1D9), Color(0xFFEFE4BB)],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-              ),
-              title: habit.title,
-              subtitle: habit.description?.trim().isNotEmpty == true
-                  ? habit.description!
-                  : progress.isHabitCompleted(habit.id)
-                  ? 'Completed today'
-                  : 'Tap to mark complete',
-              isCompleted: progress.isHabitCompleted(habit.id),
-              onTap: () {
-                context.read<ProgressProvider>().toggleHabit(habit.id);
-              },
-            ),
-            const SizedBox(height: 10),
-          ],
+          for (final habit in habits) _habitCard(context, habit, progress),
       ],
+    );
+  }
+
+  Widget _habitCard(
+    BuildContext context,
+    Habit habit,
+    ProgressProvider progress,
+  ) {
+    final isCompleted = progress.isHabitCompleted(habit.id);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: _HabitCard(
+        key: ValueKey('home-habit-${habit.id}'),
+        icon: switch (habit.id) {
+          'morning_prayer' => '🙏',
+          'bible_reading' => '📖',
+          'clean_eating' => '🥣',
+          'exercise_30' => '🏃',
+          'evening_reflection' => '🌙',
+          _ => '✓',
+        },
+        iconBackground: const LinearGradient(
+          colors: [Color(0xFFF7F1D9), Color(0xFFEFE4BB)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+        ),
+        title: habit.title,
+        subtitle: habit.description?.trim().isNotEmpty == true
+            ? habit.description!
+            : isCompleted
+            ? 'Completed today'
+            : 'Tap to mark complete',
+        isCompleted: isCompleted,
+        onTap: () {
+          context.read<ProgressProvider>().toggleHabit(habit.id);
+        },
+      ),
+    );
+  }
+}
+
+class _RoutineHeading extends StatelessWidget {
+  const _RoutineHeading(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 8),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: OraColors.text,
+        ),
+      ),
     );
   }
 }

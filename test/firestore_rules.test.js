@@ -386,6 +386,71 @@ describe("Group membership access", () => {
     await assertFails(deleteDoc(membership));
   });
 
+  describe("Group habits", () => {
+    const habitPath = ["groups", groupId, "habits", "rosary"];
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), ...habitPath), {
+          title: "Rosary",
+          sortOrder: 0,
+          isArchived: false,
+        });
+      });
+    });
+
+    test("owner and member can list group habits", async () => {
+      for (const uid of [ownerUid, memberUid]) {
+        const db = testEnv.authenticatedContext(uid).firestore();
+
+        await assertSucceeds(
+          getDocs(
+            query(
+              collection(db, "groups", groupId, "habits"),
+              orderBy("sortOrder"),
+            ),
+          ),
+        );
+      }
+    });
+
+    test("outsider and signed-out client cannot read group habits", async () => {
+      for (const context of [
+        testEnv.authenticatedContext(outsiderUid),
+        testEnv.unauthenticatedContext(),
+      ]) {
+        const db = context.firestore();
+
+        await assertFails(getDoc(doc(db, ...habitPath)));
+        await assertFails(
+          getDocs(collection(db, "groups", groupId, "habits")),
+        );
+      }
+    });
+
+    test("nobody can write group habits directly", async () => {
+      for (const uid of [ownerUid, memberUid, outsiderUid]) {
+        const db = testEnv.authenticatedContext(uid).firestore();
+
+        await assertFails(
+          setDoc(doc(db, "groups", groupId, "habits", "new"), {title: "New"}),
+        );
+        await assertFails(
+          updateDoc(doc(db, ...habitPath), {isArchived: true}),
+        );
+        await assertFails(deleteDoc(doc(db, ...habitPath)));
+      }
+    });
+
+    test("the owner cannot read a member's check-ins", async () => {
+      const db = testEnv.authenticatedContext(ownerUid).firestore();
+
+      await assertFails(
+        getDocs(collection(db, "users", memberUid, "dailyLogs")),
+      );
+    });
+  });
+
   test("even the owner cannot directly read, list, or write invites", async () => {
     const db = testEnv.authenticatedContext(ownerUid).firestore();
     const invite = doc(db, "groupInvites", "test-invite");

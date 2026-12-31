@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import 'models/habit.dart';
 import 'colors.dart';
-import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
 
 class ProgressScreen extends StatelessWidget {
@@ -113,9 +112,7 @@ class _ProgressPhoneScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   WeeklyCard(weekCompletion: thisWeekCompletion),
                   const SizedBox(height: 12),
-                  HabitStreaksCard(
-                    habits: context.watch<HabitProvider>().activeHabits,
-                  ),
+                  HabitStreaksCard(habits: progress.habits),
                   const SizedBox(height: 12),
                   InsightCard(
                     message:
@@ -416,9 +413,8 @@ class HabitStreaksCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = context.watch<ProgressProvider>();
-    final allHabitIds = habits.map((habit) => habit.id).toList();
-    final currentSharedStreak = progress.currentStreakForHabits(allHabitIds);
-    final bestSharedStreak = progress.longestStreakForHabits(allHabitIds);
+    final currentSharedStreak = progress.currentRuleStreak;
+    final bestSharedStreak = progress.longestRuleStreak;
 
     return Card(
       color: OraColors.surface,
