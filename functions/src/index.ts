@@ -8,6 +8,7 @@
  */
 
 import {initializeApp} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
 import {
   type CollectionReference,
   type DocumentReference,
@@ -1060,6 +1061,16 @@ interface GroupMember {
   role: "owner" | "member";
 }
 
+async function deleteDocuments(references: DocumentReference[]): Promise<void> {
+  for (let start = 0; start < references.length; start += DELETE_BATCH_SIZE) {
+    const batch = db.batch();
+    references
+      .slice(start, start + DELETE_BATCH_SIZE)
+      .forEach((reference) => batch.delete(reference));
+    await batch.commit();
+  }
+}
+
 /** The user's own record of a group, which their app watches for changes. */
 function membershipIndex(uid: string, groupId: string): DocumentReference {
   return db
@@ -1272,13 +1283,7 @@ export const deleteGroup = onCall(
           ]),
       ];
 
-      for (let start = 0; start < references.length; start += DELETE_BATCH_SIZE) {
-        const batch = db.batch();
-        references
-          .slice(start, start + DELETE_BATCH_SIZE)
-          .forEach((reference) => batch.delete(reference));
-        await batch.commit();
-      }
+      await deleteDocuments(references);
 
       const lastBatch = db.batch();
       lastBatch.delete(groupRef.collection("members").doc(uid));
@@ -1295,5 +1300,94 @@ export const deleteGroup = onCall(
     }
 
     return {groupId};
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Account deletion
+// ---------------------------------------------------------------------------
+
+const RECENT_SIGN_IN_SECONDS = 5 * 60;
+
+/**
+ * Permanently deletes the caller's account and personal data.
+ *
+ * The sign-in is deleted after the data, so that the user can try again if a
+ * step fails.
+ */
+export const deleteAccount = onCall(
+  async (request): Promise<{status: "deleted"}> => {
+    if (!request.auth) {
+      throw new HttpsError(
+        "unauthenticated",
+        "Sign in before deleting your account.",
+      );
+    }
+
+    const {uid, token} = request.auth;
+    const signedInAt = Number(token.auth_time);
+
+    // The app asks for the password again just before calling this.
+    if (!(Date.now() / 1000 - signedInAt <= RECENT_SIGN_IN_SECONDS)) {
+      throw new HttpsError(
+        "permission-denied",
+        "Enter your password again to delete your account.",
+      );
+    }
+
+    const userRef = db.collection("users").doc(uid);
+    const invitesRef = db.collection("groupInvites");
+
+    try {
+      const owned = await db
+        .collection("groups")
+        .where("ownerUid", "==", uid)
+        .limit(1)
+        .get();
+
+      if (!owned.empty) {
+        throw new HttpsError(
+          "failed-precondition",
+          "Transfer or delete the groups you own first.",
+        );
+      }
+
+      const memberships = await userRef.collection("groupMemberships").get();
+      const used = await invitesRef.where("usedBy", "==", uid).get();
+      const created = await invitesRef.where("createdBy", "==", uid).get();
+
+      await deleteDocuments([
+        ...memberships.docs.map(({id}) =>
+          db.collection("groups").doc(id).collection("members").doc(uid),
+        ),
+        ...used.docs.map((invite) => invite.ref),
+        ...created.docs.map((invite) => invite.ref),
+      ]);
+      await db.recursiveDelete(userRef);
+      await getAuth().deleteUser(uid);
+    } catch (error) {
+      if (error instanceof HttpsError) {
+        throw error;
+      }
+
+      logger.error("deleteAccount failed", {error});
+
+      throw new HttpsError(
+        "internal",
+        "Your account could not be fully deleted. Please try again.",
+      );
+    }
+
+    // Another signed-in device keeps access for up to an hour. This stops it
+    // from creating the profile again.
+    try {
+      await db.collection("deletedAccounts").doc(uid).set({
+        deletedAt: FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      logger.error("deleteAccount could not record the deletion", {error});
+    }
+
+    return {status: "deleted"};
   },
 );

@@ -12,6 +12,7 @@ import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
 import 'providers/user_profile_provider.dart';
 import 'screens/root/app_gate.dart';
+import 'services/account_service.dart';
 import 'services/auth_service.dart';
 import 'services/firestore_habit_service.dart';
 import 'services/firestore_progress_service.dart';
@@ -82,6 +83,7 @@ Future<void> main() async {
       providers: [
         Provider<AuthService>.value(value: authService),
         Provider<UserProfileService>.value(value: userProfileService),
+        Provider<AccountService>(create: (_) => FirebaseAccountService()),
         Provider<GroupService>.value(value: groupService),
         Provider<GroupAdminService>.value(value: groupService),
         // HabitProvider must be registered before ProgressProvider so the

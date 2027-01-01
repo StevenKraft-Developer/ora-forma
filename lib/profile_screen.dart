@@ -7,6 +7,7 @@ import 'screens/habits/manage_habits_screen.dart';
 import 'screens/profile/profile_details_screen.dart';
 import 'providers/user_profile_provider.dart';
 import 'screens/profile/about_ora_forma_sheet.dart';
+import 'screens/profile/delete_account_screen.dart';
 import 'screens/profile/help_support_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -217,6 +218,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     subtitle: 'Delete saved completions and progress history',
                     destructive: true,
                     onTap: _confirmResetProgress,
+                  ),
+                  const Divider(height: 1),
+                  _SettingsTile(
+                    icon: Icons.person_remove_outlined,
+                    iconColor: OraColors.destructive,
+                    title: 'Delete Account',
+                    subtitle: 'Permanently delete your account and data',
+                    destructive: true,
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const DeleteAccountScreen(),
+                        ),
+                      );
+                    },
                   ),
                 ],
               ),
