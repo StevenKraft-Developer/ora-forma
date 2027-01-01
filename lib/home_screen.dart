@@ -6,6 +6,7 @@ import 'models/habit.dart';
 import 'providers/group_habit_provider.dart';
 import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
+import 'widgets/home_hero_card.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -40,13 +41,11 @@ class _PhoneScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         child: Column(
           children: [
-            const _StatusRow(),
-            const SizedBox(height: 8),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
                   children: const [
-                    _HeroCard(),
+                    HomeHeroCard(),
                     SizedBox(height: 12),
                     _TodaySection(),
                     SizedBox(height: 12),
@@ -59,137 +58,6 @@ class _PhoneScreen extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusRow extends StatelessWidget {
-  const _StatusRow();
-
-  @override
-  Widget build(BuildContext context) {
-    const textStyle = TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      color: Color(0xFF2F352F),
-    );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: const [
-        Text('9:41', style: textStyle),
-        Text('●●● 5G 🔋', style: textStyle),
-      ],
-    );
-  }
-}
-
-class _HeroCard extends StatelessWidget {
-  const _HeroCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: const LinearGradient(
-          colors: [OraColors.primary, OraColors.primaryDeep],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(20),
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Friday · Ordinary Time',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: OraColors.gold,
-                    ),
-                  ),
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: const BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [Color(0xFF4E7AB5), Color(0xFF3D6394)],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                    ),
-                    padding: const EdgeInsets.all(5),
-                    child: Image.asset(
-                      'assets/logo_ora_forma.png',
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Good morning, brothers.',
-                style: textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Begin with prayer, keep watch over your habits, and stay rooted in discipline.',
-                style: TextStyle(
-                  fontSize: 15,
-                  color: Colors.white.withValues(alpha: 0.8),
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: RichText(
-                  text: TextSpan(
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontStyle: FontStyle.italic,
-                      color: OraColors.primary,
-                      height: 1.5,
-                    ),
-                    children: [
-                      const TextSpan(
-                        text:
-                            '"Be watchful, stand firm in the faith, act like men, be strong."',
-                        style: TextStyle(fontWeight: FontWeight.w500),
-                      ),
-                      const TextSpan(text: ' '),
-                      TextSpan(
-                        text: '— 1 Corinthians 16:13',
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: OraColors.gold,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -53,8 +53,6 @@ class _ProgressPhoneScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         child: Column(
           children: [
-            const _ProgressStatusRow(),
-            const SizedBox(height: 8),
             Expanded(
               child: ListView(
                 children: [
@@ -129,28 +127,7 @@ class _ProgressPhoneScreen extends StatelessWidget {
   }
 }
 
-// ---------- STATUS + HERO ----------
-
-class _ProgressStatusRow extends StatelessWidget {
-  const _ProgressStatusRow();
-
-  @override
-  Widget build(BuildContext context) {
-    const textStyle = TextStyle(
-      fontSize: 13,
-      fontWeight: FontWeight.w600,
-      color: Color(0xFF2F352F),
-    );
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: const [
-        Text('9:41', style: textStyle),
-        Text('●●●  5G  🔋', style: textStyle),
-      ],
-    );
-  }
-}
+// ---------- HERO ----------
 
 class _ProgressHeroCard extends StatelessWidget {
   const _ProgressHeroCard();
