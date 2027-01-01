@@ -531,6 +531,26 @@ describe("Group membership access", () => {
     }
   });
 
+  test("a deleted account's profile cannot be recreated", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "deletedAccounts", "deleted"), {
+        deletedAt: new Date(),
+      });
+    });
+
+    const deleted = testEnv.authenticatedContext("deleted").firestore();
+    await assertFails(
+      setDoc(doc(deleted, "users", "deleted"), {email: "a@example.com"}),
+    );
+    await assertFails(getDoc(doc(deleted, "deletedAccounts", "deleted")));
+    await assertFails(deleteDoc(doc(deleted, "deletedAccounts", "deleted")));
+
+    const current = testEnv.authenticatedContext("current").firestore();
+    await assertSucceeds(
+      setDoc(doc(current, "users", "current"), {email: "b@example.com"}),
+    );
+  });
+
   test("even the owner cannot directly read, list, or write invites", async () => {
     const db = testEnv.authenticatedContext(ownerUid).firestore();
     const invite = doc(db, "groupInvites", "test-invite");

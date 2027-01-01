@@ -11,8 +11,12 @@ service cloud.firestore {
 
     // Profile document at /users/{uid}.
     match /users/{uid} {
-      allow create, read, update: if request.auth != null
+      allow read, update: if request.auth != null
           && request.auth.uid == uid;
+      // A device that is still signed in must not recreate a deleted account.
+      allow create: if request.auth != null
+          && request.auth.uid == uid
+          && !exists(/databases/$(database)/documents/deletedAccounts/$(uid));
       allow delete: if false;
     }
 
