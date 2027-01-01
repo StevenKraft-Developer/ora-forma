@@ -22,7 +22,6 @@ class ProgressProvider extends ChangeNotifier {
 
   // ---------------------------------------------------------------------------
   // Active habit list — injected by HabitProvider via updateActiveHabits().
-  // Replaces the old hardcoded const list.
   // ProgressProvider no longer owns the habit catalog; it only owns completion
   // state and history.
   // ---------------------------------------------------------------------------

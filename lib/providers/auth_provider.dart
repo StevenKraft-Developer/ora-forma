@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuthException;
 import 'package:flutter/foundation.dart';
 import '../models/app_user.dart';
 import '../services/auth_service.dart';
@@ -41,6 +42,28 @@ class AuthProvider extends ChangeNotifier {
 
   bool _isCurrentSession(int version, String uid) {
     return !_isDisposed && version == _sessionVersion && _user?.uid == uid;
+  }
+
+  static String _message(Object error) {
+    final code = error is FirebaseAuthException ? error.code : null;
+
+    return switch (code) {
+      'invalid-credential' ||
+      'invalid-login-credentials' ||
+      'INVALID_LOGIN_CREDENTIALS' ||
+      'wrong-password' => 'That email or password is not correct.',
+      'user-not-found' => 'No account was found for that email.',
+      'email-already-in-use' =>
+        'An account already uses that email. Try logging in.',
+      'invalid-email' => 'Enter a valid email address.',
+      'weak-password' => 'Choose a stronger password.',
+      'user-disabled' => 'This account has been disabled.',
+      'too-many-requests' =>
+        'Too many attempts. Wait a few minutes, then try again.',
+      'network-request-failed' =>
+        'Check your internet connection, then try again.',
+      _ => 'Something went wrong. Please try again.',
+    };
   }
 
   void _notifyIfActive() {
@@ -112,7 +135,7 @@ class AuthProvider extends ChangeNotifier {
       await _authService.register(email: email, password: password);
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = _message(e);
       return false;
     } finally {
       _isLoading = false;
@@ -129,7 +152,7 @@ class AuthProvider extends ChangeNotifier {
       await _authService.signIn(email: email, password: password);
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = _message(e);
       return false;
     } finally {
       _isLoading = false;
@@ -146,7 +169,7 @@ class AuthProvider extends ChangeNotifier {
       await _authService.sendPasswordResetEmail(email);
       return true;
     } catch (e) {
-      _error = e.toString();
+      _error = _message(e);
       return false;
     } finally {
       _isLoading = false;
