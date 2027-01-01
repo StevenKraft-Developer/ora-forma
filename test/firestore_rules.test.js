@@ -451,6 +451,64 @@ describe("Group membership access", () => {
     });
   });
 
+  describe("Group meetings", () => {
+    const meetingPath = ["groups", groupId, "meetings", "friday"];
+
+    beforeEach(async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), ...meetingPath), {
+          title: "Formation night",
+          startsAt: new Date("2030-01-04T19:00:00Z"),
+          isCancelled: false,
+        });
+      });
+    });
+
+    test("owner and member can list upcoming meetings", async () => {
+      for (const uid of [ownerUid, memberUid]) {
+        const db = testEnv.authenticatedContext(uid).firestore();
+
+        await assertSucceeds(
+          getDocs(
+            query(
+              collection(db, "groups", groupId, "meetings"),
+              where("startsAt", ">", new Date("2030-01-01T00:00:00Z")),
+              orderBy("startsAt"),
+            ),
+          ),
+        );
+      }
+    });
+
+    test("outsider and signed-out client cannot read meetings", async () => {
+      for (const context of [
+        testEnv.authenticatedContext(outsiderUid),
+        testEnv.unauthenticatedContext(),
+      ]) {
+        const db = context.firestore();
+
+        await assertFails(getDoc(doc(db, ...meetingPath)));
+        await assertFails(
+          getDocs(collection(db, "groups", groupId, "meetings")),
+        );
+      }
+    });
+
+    test("nobody can write meetings directly", async () => {
+      for (const uid of [ownerUid, memberUid, outsiderUid]) {
+        const db = testEnv.authenticatedContext(uid).firestore();
+
+        await assertFails(
+          setDoc(doc(db, "groups", groupId, "meetings", "new"), {title: "New"}),
+        );
+        await assertFails(
+          updateDoc(doc(db, ...meetingPath), {isCancelled: true}),
+        );
+        await assertFails(deleteDoc(doc(db, ...meetingPath)));
+      }
+    });
+  });
+
   test("even the owner cannot directly read, list, or write invites", async () => {
     const db = testEnv.authenticatedContext(ownerUid).firestore();
     const invite = doc(db, "groupInvites", "test-invite");

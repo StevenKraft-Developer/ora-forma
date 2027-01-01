@@ -7,6 +7,7 @@ import 'providers/group_habit_provider.dart';
 import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
 import 'widgets/home_hero_card.dart';
+import 'widgets/home_meeting_card.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -51,7 +52,7 @@ class _PhoneScreen extends StatelessWidget {
                     SizedBox(height: 12),
                     _WeeklySection(),
                     SizedBox(height: 12),
-                    _MeetingSection(),
+                    HomeMeetingCard(),
                     SizedBox(height: 16),
                   ],
                 ),
@@ -449,108 +450,6 @@ class _MiniStat extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-// ---------------- MEETING SECTION ----------------
-
-class _MeetingSection extends StatelessWidget {
-  const _MeetingSection();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [OraColors.primary, OraColors.primaryDeep],
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-        ),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Color.fromRGBO(41, 68, 58, 0.22),
-            blurRadius: 40,
-            offset: Offset(0, 18),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  'Men\'s Group',
-                  style: textTheme.bodySmall?.copyWith(
-                    fontSize: 12,
-                    color: const Color(0xFFF1E6BB),
-                  ),
-                ),
-              ),
-              Row(
-                children: const [
-                  _AttendanceDot(color: Color(0xFFC9A757)),
-                  SizedBox(width: 8),
-                  _AttendanceDot(color: Color(0xFFC9A757)),
-                  SizedBox(width: 8),
-                  _AttendanceDot(color: Color(0xFFD7D0B2)),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Next meeting · June 12',
-            style: textTheme.titleMedium?.copyWith(
-              fontSize: 20,
-              fontFamily: 'Fraunces',
-              letterSpacing: -0.02,
-              color: const Color(0xFFF8F4E8),
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Monthly formation night with shared meal, discussion, and commitments for the next month.',
-            style: textTheme.bodySmall?.copyWith(
-              fontSize: 13,
-              height: 1.55,
-              color: const Color(0xC8F8F4E8),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AttendanceDot extends StatelessWidget {
-  final Color color;
-
-  const _AttendanceDot({required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 10,
-      height: 10,
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(5),
       ),
     );
   }

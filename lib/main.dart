@@ -16,9 +16,12 @@ import 'services/auth_service.dart';
 import 'services/firestore_habit_service.dart';
 import 'services/firestore_progress_service.dart';
 import 'services/user_profile_service.dart';
+import 'providers/group_content_provider.dart';
 import 'providers/group_habit_provider.dart';
+import 'providers/group_meeting_provider.dart';
 import 'providers/group_provider.dart';
 import 'services/firestore_group_habit_service.dart';
+import 'services/firestore_group_meeting_service.dart';
 import 'services/firestore_group_service.dart';
 import 'services/group_service.dart';
 
@@ -103,18 +106,18 @@ Future<void> main() async {
           GroupHabitProvider
         >(
           create: (_) => GroupHabitProvider(FirestoreGroupHabitService()),
-          update: (_, authProvider, groupProvider, groupHabitProvider) {
-            final groupHabits = groupHabitProvider!;
+          update: (_, auth, groups, groupHabits) =>
+              _syncGroupContent(groupHabits!, auth, groups),
+        ),
 
-            groupHabits.sync(
-              uid: authProvider.user?.uid,
-              groups: groupProvider.groups,
-              groupsFailed:
-                  !groupProvider.isLoaded && groupProvider.errorMessage != null,
-            );
-
-            return groupHabits;
-          },
+        ChangeNotifierProxyProvider2<
+          AuthProvider,
+          GroupProvider,
+          GroupMeetingProvider
+        >(
+          create: (_) => GroupMeetingProvider(FirestoreGroupMeetingService()),
+          update: (_, auth, groups, groupMeetings) =>
+              _syncGroupContent(groupMeetings!, auth, groups),
         ),
 
         ChangeNotifierProxyProvider<AuthProvider, HabitProvider>(
@@ -160,6 +163,20 @@ Future<void> main() async {
       child: const OraFormaApp(),
     ),
   );
+}
+
+T _syncGroupContent<T extends GroupContentProvider<Object>>(
+  T content,
+  AuthProvider auth,
+  GroupProvider groups,
+) {
+  content.sync(
+    uid: auth.user?.uid,
+    groups: groups.groups,
+    groupsFailed: !groups.isLoaded && groups.errorMessage != null,
+  );
+
+  return content;
 }
 
 class OraFormaApp extends StatelessWidget {
