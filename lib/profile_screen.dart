@@ -74,21 +74,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       );
                     },
                   ),
-                  const Divider(height: 1),
-                  _SettingsTile(
-                    icon: Icons.palette_outlined,
-                    iconColor: OraColors.primary,
-                    title: 'Appearance',
-                    subtitle: 'Light mode for now',
-                    onTap: () {
-                      _showSimpleSheet(
-                        context,
-                        title: 'Appearance',
-                        message:
-                            'Theme settings can be wired in once dark mode or theme preferences are added.',
-                      );
-                    },
-                  ),
                 ],
               ),
             ),
@@ -292,53 +277,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
       );
     }
-  }
-
-  void _showSimpleSheet(
-    BuildContext context, {
-    required String title,
-    required String message,
-  }) {
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      builder: (context) {
-        final textTheme = Theme.of(context).textTheme;
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: OraColors.text,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                style: textTheme.bodyMedium?.copyWith(
-                  color: OraColors.muted,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 20),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
   }
 }
 
