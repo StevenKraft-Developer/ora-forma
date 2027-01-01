@@ -9,11 +9,11 @@ DailyVerse verseFor(DateTime date) {
   return dailyVerses[dayNumber % dailyVerses.length];
 }
 
-/// Apart from the app's original 1 Corinthians 16:13, the wording is from the
-/// World English Bible, Catholic Edition, which is in the public domain.
+/// The wording is from the World English Bible, Catholic Edition, which is in
+/// the public domain. Other translations need permission from their owners.
 const List<DailyVerse> dailyVerses = [
   (
-    text: 'Be watchful, stand firm in the faith, act like men, be strong.',
+    text: 'Watch! Stand firm in the faith! Be courageous! Be strong!',
     reference: '1 Corinthians 16:13',
   ),
   (
