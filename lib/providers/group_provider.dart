@@ -6,9 +6,19 @@ import '../models/group_invitation.dart';
 import '../services/group_service.dart';
 
 class GroupProvider extends ChangeNotifier {
-  GroupProvider(this._service);
+  GroupProvider(
+    this._service, {
+    Stream<void> Function(String uid)? watchChanges,
+  }) : _watchChanges = watchChanges;
 
   final GroupService _service;
+
+  /// Emits when the user's memberships change outside this provider, such as
+  /// when an owner removes them.
+  final Stream<void> Function(String uid)? _watchChanges;
+
+  StreamSubscription<void>? _changes;
+  bool _reloadPending = false;
 
   String? _uid;
   int _sessionVersion = 0;
@@ -43,6 +53,31 @@ class GroupProvider extends ChangeNotifier {
     return !_isDisposed && version == _sessionVersion && uid == _uid;
   }
 
+  void _startWatching(String uid) {
+    final watchChanges = _watchChanges;
+    if (watchChanges == null || _changes != null) return;
+
+    _changes = watchChanges(uid).listen(
+      (_) {
+        _reloadPending = true;
+        _reloadIfPending();
+      },
+      onError: (Object error) {
+        debugPrint('Group membership updates stopped: $error');
+      },
+    );
+  }
+
+  void _stopWatching() {
+    unawaited(_changes?.cancel());
+    _changes = null;
+    _reloadPending = false;
+  }
+
+  void _reloadIfPending() {
+    if (_reloadPending) unawaited(refresh());
+  }
+
   /// Synchronizes account state from a ProxyProvider update.
   ///
   /// Clears old state immediately, but defers notifications and loading
@@ -52,6 +87,7 @@ class GroupProvider extends ChangeNotifier {
 
     final version = ++_sessionVersion;
 
+    _stopWatching();
     _uid = uid;
     _groups = [];
     _selectedGroupId = null;
@@ -85,6 +121,7 @@ class GroupProvider extends ChangeNotifier {
 
     if (_uid != uid) {
       _sessionVersion++;
+      _stopWatching();
       _uid = uid;
       _groups = [];
       _selectedGroupId = null;
@@ -110,6 +147,8 @@ class GroupProvider extends ChangeNotifier {
 
     final version = _sessionVersion;
 
+    _startWatching(uid);
+    _reloadPending = false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -143,6 +182,7 @@ class GroupProvider extends ChangeNotifier {
       if (_isCurrentSession(version, uid)) {
         _isLoading = false;
         notifyListeners();
+        _reloadIfPending();
       }
     }
   }
@@ -178,10 +218,26 @@ class GroupProvider extends ChangeNotifier {
   Future<LeaveGroupResult?> leaveGroup({required String groupId}) {
     return _runAction<LeaveGroupResult>(
       operation: () => _service.leaveGroup(groupId: groupId),
-      failureMessage:
-          'The group could not be left. Group owners cannot leave yet.',
+      failureMessage: 'The group could not be left. Please try again.',
       reloadGroups: true,
     );
+  }
+
+  /// Runs an owner's change to a group, then reloads the user's groups.
+  Future<bool> manageGroup(
+    Future<void> Function() change, {
+    required String failureMessage,
+  }) async {
+    final changed = await _runAction<bool>(
+      operation: () async {
+        await change();
+        return true;
+      },
+      failureMessage: failureMessage,
+      reloadGroups: true,
+    );
+
+    return changed ?? false;
   }
 
   Future<T?> _runAction<T>({
@@ -227,6 +283,7 @@ class GroupProvider extends ChangeNotifier {
       if (_isCurrentSession(version, uid)) {
         _isSubmitting = false;
         notifyListeners();
+        _reloadIfPending();
       }
     }
   }
@@ -244,6 +301,7 @@ class GroupProvider extends ChangeNotifier {
     if (_isDisposed) return;
 
     _sessionVersion++;
+    _stopWatching();
     _uid = null;
     _groups = [];
     _selectedGroupId = null;
@@ -259,6 +317,7 @@ class GroupProvider extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _sessionVersion++;
+    _stopWatching();
     super.dispose();
   }
 }

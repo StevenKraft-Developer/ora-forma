@@ -4,9 +4,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/group.dart';
 import '../models/group_invitation.dart';
+import '../models/group_member.dart';
+import 'group_admin_service.dart';
 import 'group_service.dart';
 
-class FirestoreGroupService implements GroupService {
+class FirestoreGroupService implements GroupService, GroupAdminService {
   FirestoreGroupService({
     FirebaseFirestore? firestore,
     FirebaseFunctions? functions,
@@ -67,11 +69,7 @@ class FirestoreGroupService implements GroupService {
       if (!membership.exists) continue;
 
       final membershipData = membership.data()!;
-      final role = switch (membershipData['role']) {
-        'owner' => GroupRole.owner,
-        'member' => GroupRole.member,
-        _ => throw const FormatException('Invalid group membership role.'),
-      };
+      final role = _role(membershipData['role']);
 
       final snapshot = await groupRef.get(_serverOnly);
 
@@ -106,6 +104,17 @@ class FirestoreGroupService implements GroupService {
     _requireAccount(uid);
 
     return List.unmodifiable(groups);
+  }
+
+  /// Emits when the user joins or loses a group, or their role changes.
+  Stream<void> watchMemberships(String uid) {
+    return _firestore
+        .collection('users')
+        .doc(uid)
+        .collection('groupMemberships')
+        .snapshots()
+        // The first event is the current state, which loadGroups reads itself.
+        .skip(1);
   }
 
   @override
@@ -166,6 +175,61 @@ class FirestoreGroupService implements GroupService {
       status: status,
     );
   }
+
+  @override
+  Future<List<GroupMember>> listMembers({required String groupId}) async {
+    final data = await _call('listGroupMembers', {'groupId': groupId});
+    final members = data['members'];
+
+    if (members is! List) {
+      throw const FormatException('Invalid member list response.');
+    }
+
+    return [
+      for (final member in members.cast<Map<dynamic, dynamic>>())
+        GroupMember(
+          uid: member['uid'] as String,
+          name: member['name'] as String,
+          role: _role(member['role']),
+        ),
+    ];
+  }
+
+  @override
+  Future<void> removeMember({
+    required String groupId,
+    required String memberUid,
+  }) {
+    return _call('removeGroupMember', {
+      'groupId': groupId,
+      'memberUid': memberUid,
+    });
+  }
+
+  @override
+  Future<void> transferOwnership({
+    required String groupId,
+    required String memberUid,
+  }) {
+    return _call('transferGroupOwnership', {
+      'groupId': groupId,
+      'memberUid': memberUid,
+    });
+  }
+
+  @override
+  Future<void> deleteGroup({
+    required String groupId,
+    required String groupName,
+  }) {
+    return _call('deleteGroup', {'groupId': groupId, 'groupName': groupName});
+  }
+
+  static GroupRole _role(Object? value) => switch (value) {
+    'owner' => GroupRole.owner,
+    'member' => GroupRole.member,
+    _ => throw const FormatException('Invalid group membership role.'),
+  };
 
   Future<Map<String, dynamic>> _call(
     String name,

@@ -509,6 +509,28 @@ describe("Group membership access", () => {
     });
   });
 
+  test("nobody can read removal records or another member's profile", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, "groups", groupId, "removedMembers", outsiderUid), {
+        removedAt: new Date(),
+      });
+      await setDoc(doc(db, "users", memberUid), {displayName: "Member"});
+    });
+
+    for (const uid of [ownerUid, outsiderUid]) {
+      const db = testEnv.authenticatedContext(uid).firestore();
+
+      await assertFails(
+        getDoc(doc(db, "groups", groupId, "removedMembers", outsiderUid)),
+      );
+      await assertFails(
+        deleteDoc(doc(db, "groups", groupId, "removedMembers", outsiderUid)),
+      );
+      await assertFails(getDoc(doc(db, "users", memberUid)));
+    }
+  });
+
   test("even the owner cannot directly read, list, or write invites", async () => {
     const db = testEnv.authenticatedContext(ownerUid).firestore();
     const invite = doc(db, "groupInvites", "test-invite");

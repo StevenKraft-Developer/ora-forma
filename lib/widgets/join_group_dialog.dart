@@ -42,8 +42,10 @@ class _JoinGroupDialogState extends State<JoinGroupDialog> {
               maxLines: 4,
               decoration: const InputDecoration(
                 labelText: 'Invitation code',
-                helperText: 'Paste the full code shared by the group owner.',
-                helperMaxLines: 2,
+                helperText:
+                    'Paste the full code shared by the group owner. '
+                    'Members will see your display name.',
+                helperMaxLines: 3,
               ),
               validator: (value) {
                 final code = (value ?? '').trim();

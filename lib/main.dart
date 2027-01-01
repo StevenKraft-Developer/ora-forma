@@ -23,6 +23,7 @@ import 'providers/group_provider.dart';
 import 'services/firestore_group_habit_service.dart';
 import 'services/firestore_group_meeting_service.dart';
 import 'services/firestore_group_service.dart';
+import 'services/group_admin_service.dart';
 import 'services/group_service.dart';
 
 Future<void> main() async {
@@ -74,13 +75,15 @@ Future<void> main() async {
 
   final authService = AuthService();
   final userProfileService = UserProfileService();
+  final groupService = FirestoreGroupService();
 
   runApp(
     MultiProvider(
       providers: [
         Provider<AuthService>.value(value: authService),
         Provider<UserProfileService>.value(value: userProfileService),
-        Provider<GroupService>(create: (_) => FirestoreGroupService()),
+        Provider<GroupService>.value(value: groupService),
+        Provider<GroupAdminService>.value(value: groupService),
         // HabitProvider must be registered before ProgressProvider so the
         // ProxyProvider below can depend on it.
         ChangeNotifierProvider(
@@ -91,7 +94,10 @@ Future<void> main() async {
         ),
         ChangeNotifierProxyProvider<AuthProvider, GroupProvider>(
           lazy: false,
-          create: (context) => GroupProvider(context.read<GroupService>()),
+          create: (_) => GroupProvider(
+            groupService,
+            watchChanges: groupService.watchMemberships,
+          ),
           update: (_, authProvider, groupProvider) {
             final groups = groupProvider!;
 
