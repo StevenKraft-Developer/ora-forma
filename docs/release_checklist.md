@@ -9,3 +9,8 @@
       Doctrine grants a digital license. Include the copyright notice it
       requires. Until then, use only public domain wording. See
       https://www.usccb.org/offices/new-american-bible/permissions
+- [ ] Create an Android upload key and use it to sign release builds. They are
+      currently signed with the debug key, which Google Play rejects.
+- [ ] Publish a privacy policy and a web page for requesting account deletion,
+      and link the privacy policy in the app. Both stores require the policy,
+      and Google Play requires the deletion page.

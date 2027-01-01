@@ -1,11 +1,11 @@
 {
-    "name": "catholic_habits",
-    "short_name": "catholic_habits",
+    "name": "Ora Forma",
+    "short_name": "Ora Forma",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#F5F1E8",
+    "theme_color": "#335C99",
+    "description": "Build Catholic habits, grow in prayer, and walk with your group.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

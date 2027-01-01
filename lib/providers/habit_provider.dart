@@ -6,11 +6,8 @@ import '../services/firestore_habit_service.dart';
 /// Owns the user's persisted habit list and all CRUD operations on it.
 ///
 /// Lifecycle:
-///   Create the provider, then call [loadHabits] once (from main.dart or a
-///   ProxyProvider in Task 4). All screens read from the public getters and
+///   main.dart calls [loadHabits] when the signed-in account changes. All screens read from the public getters and
 ///   drive mutations through the public methods.
-///
-/// Not yet wired into the widget tree — that happens in Task 4.
 class HabitProvider extends ChangeNotifier {
   HabitProvider(this._storage);
 
