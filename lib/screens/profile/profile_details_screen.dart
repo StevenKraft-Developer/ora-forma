@@ -111,6 +111,9 @@ class _ProfileDetailsScreenState extends State<ProfileDetailsScreen> {
                           maxLength: _maxNameLength,
                           decoration: const InputDecoration(
                             labelText: 'Display name',
+                            helperText:
+                                'Other members of your groups will see this name.',
+                            helperMaxLines: 2,
                           ),
                           validator: _validateName,
                           onChanged: (_) => setState(() {}),

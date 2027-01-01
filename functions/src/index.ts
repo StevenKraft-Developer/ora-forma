@@ -324,10 +324,13 @@ export const joinGroup = onCall(
             .collection("groupMemberships")
             .doc(groupId);
 
+          const removalRef = groupRef.collection("removedMembers").doc(uid);
+
           const group = await transaction.get(groupRef);
           const membership = await transaction.get(memberRef);
+          const removal = await transaction.get(removalRef);
 
-          if (!group.exists) {
+          if (!group.exists || group.get("isDeleting") === true) {
             throw new HttpsError(
               "failed-precondition",
               "This invitation is unavailable.",
@@ -353,6 +356,24 @@ export const joinGroup = onCall(
               "failed-precondition",
               "This invitation is expired or has already been used.",
             );
+          }
+
+          // A removed member needs an invitation created after their removal.
+          if (removal.exists) {
+            const createdAt: unknown = invite.get("createdAt");
+            const removedAt = removal.get("removedAt") as Timestamp;
+
+            if (
+              !(createdAt instanceof Timestamp) ||
+              createdAt.toMillis() <= removedAt.toMillis()
+            ) {
+              throw new HttpsError(
+                "failed-precondition",
+                "Ask the group owner for a new invitation.",
+              );
+            }
+
+            transaction.delete(removalRef);
           }
 
           transaction.create(memberRef, {
@@ -455,7 +476,7 @@ export const leaveGroup = onCall(
           if (ownsGroup || hasOwnerRole) {
             throw new HttpsError(
               "failed-precondition",
-              "The group owner cannot leave. Ownership transfer is not available yet.",
+              "The group owner cannot leave. Transfer or delete the group first.",
             );
           }
 
@@ -516,7 +537,7 @@ function requireInput(data: unknown): Record<string, unknown> {
 
 function requireDocumentId(
   input: Record<string, unknown>,
-  field: "groupId" | "habitId" | "meetingId",
+  field: "groupId" | "habitId" | "meetingId" | "memberUid",
 ): string {
   const value = input[field];
 
@@ -561,16 +582,17 @@ function validateHabitText(input: Record<string, unknown>): {
   return {title, description: description === "" ? null : description};
 }
 
-/** Runs a change to a group's content after confirming the caller owns it. */
-async function runAsGroupOwner<T>(
+/** Runs a transaction after confirming the caller owns the group. */
+async function runAsOwner<T>(
   operation: string,
   uid: string,
   groupId: string,
-  collection: "habits" | "meetings",
   change: (
     transaction: Transaction,
-    collectionRef: CollectionReference,
+    groupRef: DocumentReference,
+    group: DocumentSnapshot,
   ) => Promise<T>,
+  {allowDeleting = false} = {},
 ): Promise<T> {
   const groupRef = db.collection("groups").doc(groupId);
 
@@ -589,11 +611,18 @@ async function runAsGroupOwner<T>(
       ) {
         throw new HttpsError(
           "permission-denied",
-          `Only the group owner can manage group ${collection}.`,
+          "Only the group owner can do this.",
         );
       }
 
-      return change(transaction, groupRef.collection(collection));
+      if (group.get("isDeleting") === true && !allowDeleting) {
+        throw new HttpsError(
+          "failed-precondition",
+          "This group is being deleted.",
+        );
+      }
+
+      return change(transaction, groupRef, group);
     });
   } catch (error) {
     if (error instanceof HttpsError) {
@@ -607,6 +636,22 @@ async function runAsGroupOwner<T>(
       "Your change could not be saved. Please try again.",
     );
   }
+}
+
+/** Runs a change to a group's habits or meetings as its owner. */
+function runAsGroupOwner<T>(
+  operation: string,
+  uid: string,
+  groupId: string,
+  collection: "habits" | "meetings",
+  change: (
+    transaction: Transaction,
+    collectionRef: CollectionReference,
+  ) => Promise<T>,
+): Promise<T> {
+  return runAsOwner(operation, uid, groupId, (transaction, groupRef) =>
+    change(transaction, groupRef.collection(collection)),
+  );
 }
 
 async function requireExisting(
@@ -996,5 +1041,259 @@ export const setGroupMeetingCancelled = onCall(
         return {meetingId};
       },
     );
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Group management
+//
+// Profiles are private, so members' display names are only available through
+// listGroupMembers. Email addresses are never returned.
+// ---------------------------------------------------------------------------
+
+const MAX_DISPLAY_NAME_LENGTH = 80;
+const DELETE_BATCH_SIZE = 200;
+
+interface GroupMember {
+  uid: string;
+  name: string;
+  role: "owner" | "member";
+}
+
+/** The user's own record of a group, which their app watches for changes. */
+function membershipIndex(uid: string, groupId: string): DocumentReference {
+  return db
+    .collection("users")
+    .doc(uid)
+    .collection("groupMemberships")
+    .doc(groupId);
+}
+
+function requireOtherMember(
+  input: Record<string, unknown>,
+  uid: string,
+): string {
+  const memberUid = requireDocumentId(input, "memberUid");
+
+  if (memberUid === uid) {
+    throw new HttpsError("invalid-argument", "Choose another member.");
+  }
+
+  return memberUid;
+}
+
+export const listGroupMembers = onCall(
+  async (request): Promise<{members: GroupMember[]}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+    const groupId = requireDocumentId(requireInput(request.data), "groupId");
+    const membersRef = db
+      .collection("groups")
+      .doc(groupId)
+      .collection("members");
+
+    try {
+      const memberships = await membersRef.get();
+
+      if (!memberships.docs.some((membership) => membership.id === uid)) {
+        throw new HttpsError(
+          "permission-denied",
+          "Only group members can see who is in the group.",
+        );
+      }
+
+      const profiles = await db.getAll(
+        ...memberships.docs.map(({id}) => db.collection("users").doc(id)),
+        {fieldMask: ["displayName"]},
+      );
+
+      const members = memberships.docs.map((membership, index) => {
+        const name: unknown = profiles[index].get("displayName");
+
+        return {
+          uid: membership.id,
+          name:
+            typeof name === "string"
+              ? name.trim().slice(0, MAX_DISPLAY_NAME_LENGTH)
+              : "",
+          role:
+            membership.get("role") === "owner"
+              ? ("owner" as const)
+              : ("member" as const),
+        };
+      });
+
+      members.sort(
+        (a, b) =>
+          Number(b.role === "owner") - Number(a.role === "owner") ||
+          a.name.localeCompare(b.name) ||
+          a.uid.localeCompare(b.uid),
+      );
+
+      return {members};
+    } catch (error) {
+      if (error instanceof HttpsError) {
+        throw error;
+      }
+
+      logger.error("listGroupMembers failed", {groupId, error});
+
+      throw new HttpsError(
+        "internal",
+        "The members could not be loaded. Please try again.",
+      );
+    }
+  },
+);
+
+export const removeGroupMember = onCall(
+  async (request): Promise<{groupId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const memberUid = requireOtherMember(input, uid);
+
+    return runAsOwner(
+      "removeGroupMember",
+      uid,
+      groupId,
+      async (transaction, groupRef) => {
+        const memberRef = groupRef.collection("members").doc(memberUid);
+        const membership = await transaction.get(memberRef);
+
+        // They may have just left, or this may be a repeated request.
+        if (!membership.exists) return {groupId};
+
+        transaction.delete(memberRef);
+        transaction.delete(membershipIndex(memberUid, groupId));
+        transaction.set(groupRef.collection("removedMembers").doc(memberUid), {
+          removedAt: FieldValue.serverTimestamp(),
+        });
+
+        return {groupId};
+      },
+    );
+  },
+);
+
+export const transferGroupOwnership = onCall(
+  async (request): Promise<{groupId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const memberUid = requireOtherMember(input, uid);
+
+    return runAsOwner(
+      "transferGroupOwnership",
+      uid,
+      groupId,
+      async (transaction, groupRef) => {
+        const membersRef = groupRef.collection("members");
+        const membership = await transaction.get(membersRef.doc(memberUid));
+
+        if (!membership.exists) {
+          throw new HttpsError(
+            "not-found",
+            "This person is no longer in the group.",
+          );
+        }
+
+        transaction.update(groupRef, {ownerUid: memberUid});
+        transaction.update(membersRef.doc(memberUid), {role: "owner"});
+        transaction.update(membersRef.doc(uid), {role: "member"});
+
+        // Touching both records tells each person's app to reload.
+        for (const personUid of [uid, memberUid]) {
+          transaction.set(
+            membershipIndex(personUid, groupId),
+            {updatedAt: FieldValue.serverTimestamp()},
+            {merge: true},
+          );
+        }
+
+        return {groupId};
+      },
+    );
+  },
+);
+
+/**
+ * Permanently deletes a group for everyone in it.
+ *
+ * This takes several steps, so the group is first marked as being deleted to
+ * stop new joins and changes. The owner's access goes last, so that they can
+ * try again if a step fails.
+ */
+export const deleteGroup = onCall(
+  async (request): Promise<{groupId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+
+    await runAsOwner(
+      "deleteGroup",
+      uid,
+      groupId,
+      async (transaction, groupRef, group) => {
+        if (input.groupName !== group.get("name")) {
+          throw new HttpsError(
+            "invalid-argument",
+            "Enter the group's name to confirm.",
+          );
+        }
+
+        transaction.update(groupRef, {isDeleting: true});
+      },
+      {allowDeleting: true},
+    );
+
+    const groupRef = db.collection("groups").doc(groupId);
+
+    try {
+      for (const name of ["habits", "meetings", "removedMembers"]) {
+        await db.recursiveDelete(groupRef.collection(name));
+      }
+
+      const invites = await db
+        .collection("groupInvites")
+        .where("groupId", "==", groupId)
+        .get();
+      const memberships = await groupRef.collection("members").get();
+
+      const references = [
+        ...invites.docs.map((invite) => invite.ref),
+        ...memberships.docs
+          .filter((membership) => membership.id !== uid)
+          .flatMap((membership) => [
+            membershipIndex(membership.id, groupId),
+            membership.ref,
+          ]),
+      ];
+
+      for (let start = 0; start < references.length; start += DELETE_BATCH_SIZE) {
+        const batch = db.batch();
+        references
+          .slice(start, start + DELETE_BATCH_SIZE)
+          .forEach((reference) => batch.delete(reference));
+        await batch.commit();
+      }
+
+      const lastBatch = db.batch();
+      lastBatch.delete(groupRef.collection("members").doc(uid));
+      lastBatch.delete(membershipIndex(uid, groupId));
+      lastBatch.delete(groupRef);
+      await lastBatch.commit();
+    } catch (error) {
+      logger.error("deleteGroup failed", {groupId, error});
+
+      throw new HttpsError(
+        "internal",
+        "The group could not be fully deleted. Please try again.",
+      );
+    }
+
+    return {groupId};
   },
 );

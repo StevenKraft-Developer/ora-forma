@@ -50,7 +50,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               const SizedBox(height: 24),
               TextFormField(
                 controller: _displayNameController,
-                decoration: const InputDecoration(labelText: 'Display name'),
+                decoration: const InputDecoration(
+                  labelText: 'Display name',
+                  helperText:
+                      'Other members of your groups will see this name.',
+                  helperMaxLines: 2,
+                ),
                 validator: (value) => value == null || value.trim().isEmpty
                     ? 'Enter your display name.'
                     : null,

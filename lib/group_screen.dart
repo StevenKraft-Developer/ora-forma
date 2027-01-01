@@ -6,9 +6,11 @@ import 'colors.dart';
 import 'models/group.dart';
 import 'providers/group_provider.dart';
 import 'widgets/join_group_dialog.dart';
+import 'widgets/delete_group_button.dart';
 import 'widgets/group_habits_card.dart';
 import 'widgets/group_invitation_dialog.dart';
 import 'widgets/group_meetings_card.dart';
+import 'widgets/group_members_card.dart';
 import 'widgets/leave_group_dialog.dart';
 
 class GroupScreen extends StatelessWidget {
@@ -326,6 +328,11 @@ class GroupScreen extends StatelessWidget {
                 GroupMeetingsCard(group: selectedGroup),
                 const SizedBox(height: 12),
                 GroupHabitsCard(group: selectedGroup),
+                const SizedBox(height: 12),
+                GroupMembersCard(
+                  key: ValueKey(selectedGroup.id),
+                  group: selectedGroup,
+                ),
                 if (selectedGroup.isOwner) ...[
                   const SizedBox(height: 12),
                   Align(
@@ -340,6 +347,8 @@ class GroupScreen extends StatelessWidget {
                       label: const Text('Create invitation'),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  DeleteGroupButton(group: selectedGroup),
                 ],
                 if (!selectedGroup.isOwner) ...[
                   const SizedBox(height: 12),
