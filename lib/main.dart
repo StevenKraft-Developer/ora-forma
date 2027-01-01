@@ -10,6 +10,7 @@ import 'firebase_options.dart';
 import 'providers/auth_provider.dart';
 import 'providers/habit_provider.dart';
 import 'providers/progress_provider.dart';
+import 'providers/reminder_provider.dart';
 import 'providers/user_profile_provider.dart';
 import 'screens/root/app_gate.dart';
 import 'services/account_service.dart';
@@ -26,6 +27,7 @@ import 'services/firestore_group_meeting_service.dart';
 import 'services/firestore_group_service.dart';
 import 'services/group_admin_service.dart';
 import 'services/group_service.dart';
+import 'services/reminder_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,19 +47,17 @@ Future<void> main() async {
       throw StateError('Firebase emulator mode is disabled in release builds.');
     }
 
-    if (kIsWeb) {
-      await Firebase.initializeApp(
-        options: const FirebaseOptions(
-          apiKey: 'fake-api-key',
-          appId: '1:1234567890:web:demo',
-          messagingSenderId: '1234567890',
-          projectId: 'demo-catholic-habits',
-          authDomain: 'demo-catholic-habits.firebaseapp.com',
-        ),
-      );
-    } else {
-      await Firebase.initializeApp(demoProjectId: 'demo-catholic-habits');
-    }
+    await Firebase.initializeApp(
+      options: FirebaseOptions(
+        apiKey: 'fake-api-key',
+        appId: kIsWeb
+            ? '1:1234567890:web:demo'
+            : '1:1234567890:${defaultTargetPlatform.name.toLowerCase()}:demo',
+        messagingSenderId: '1234567890',
+        projectId: 'demo-catholic-habits',
+        authDomain: 'demo-catholic-habits.firebaseapp.com',
+      ),
+    );
 
     if (Firebase.app().options.projectId != 'demo-catholic-habits') {
       throw StateError('The app did not initialize with the demo project.');
@@ -93,6 +93,14 @@ Future<void> main() async {
             authService: authService,
             profileService: userProfileService,
           ),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, ReminderProvider>(
+          // Signing out must turn the reminder off from any screen.
+          lazy: false,
+          create: (_) => ReminderProvider(LocalReminderService()),
+          update: (_, auth, reminder) =>
+              reminder!
+                ..syncAccount(uid: auth.user?.uid, isLoading: auth.isLoading),
         ),
         ChangeNotifierProxyProvider<AuthProvider, GroupProvider>(
           lazy: false,
