@@ -3,12 +3,14 @@ import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
 import 'colors.dart';
 import 'providers/progress_provider.dart';
+import 'providers/reminder_provider.dart';
 import 'screens/habits/manage_habits_screen.dart';
 import 'screens/profile/profile_details_screen.dart';
 import 'providers/user_profile_provider.dart';
 import 'screens/profile/about_ora_forma_sheet.dart';
 import 'screens/profile/delete_account_screen.dart';
 import 'screens/profile/help_support_screen.dart';
+import 'widgets/daily_reminder_settings.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -18,13 +20,12 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  bool _notificationsEnabled = true;
-  bool _dailyReminderEnabled = true;
   bool _isSigningOut = false;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final reminder = context.watch<ReminderProvider?>();
 
     return Scaffold(
       body: SafeArea(
@@ -46,40 +47,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             Card(
               child: Column(
                 children: [
-                  SwitchListTile.adaptive(
-                    value: _notificationsEnabled,
-                    onChanged: (value) {
-                      setState(() {
-                        _notificationsEnabled = value;
-                      });
-                    },
-                    title: const Text('Notifications'),
-                    subtitle: const Text(
-                      'Receive encouragement and app updates',
-                    ),
-                    secondary: const Icon(
-                      Icons.notifications_none_rounded,
-                      color: OraColors.primary,
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  SwitchListTile.adaptive(
-                    value: _dailyReminderEnabled,
-                    onChanged: (value) {
-                      setState(() {
-                        _dailyReminderEnabled = value;
-                      });
-                    },
-                    title: const Text('Daily Reminder'),
-                    subtitle: const Text(
-                      'Stay consistent with your daily check-in',
-                    ),
-                    secondary: const Icon(
-                      Icons.alarm_rounded,
-                      color: OraColors.gold,
-                    ),
-                  ),
-                  const Divider(height: 1),
+                  if (reminder != null && reminder.isSupported) ...[
+                    DailyReminderSettings(reminder: reminder),
+                    const Divider(height: 1),
+                  ],
                   _SettingsTile(
                     icon: Icons.checklist_rounded,
                     iconColor: OraColors.primary,
