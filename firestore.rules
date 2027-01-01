@@ -40,6 +40,12 @@ service cloud.firestore {
         allow read: if isGroupMember(groupId);
         allow write: if false;
       }
+
+      // Members see the group's meetings. Changes go through the backend.
+      match /meetings/{meetingId} {
+        allow read: if isGroupMember(groupId);
+        allow write: if false;
+      }
     }
 
     // Invite validation and management belong to the backend.

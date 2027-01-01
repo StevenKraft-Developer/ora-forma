@@ -508,7 +508,7 @@ interface ActivePeriod {
 
 function requireInput(data: unknown): Record<string, unknown> {
   if (typeof data !== "object" || data === null || Array.isArray(data)) {
-    throw new HttpsError("invalid-argument", "Provide valid habit details.");
+    throw new HttpsError("invalid-argument", "Provide valid details.");
   }
 
   return data as Record<string, unknown>;
@@ -516,7 +516,7 @@ function requireInput(data: unknown): Record<string, unknown> {
 
 function requireDocumentId(
   input: Record<string, unknown>,
-  field: "groupId" | "habitId",
+  field: "groupId" | "habitId" | "meetingId",
 ): string {
   const value = input[field];
 
@@ -561,14 +561,15 @@ function validateHabitText(input: Record<string, unknown>): {
   return {title, description: description === "" ? null : description};
 }
 
-/** Runs a group habit change after confirming the caller owns the group. */
+/** Runs a change to a group's content after confirming the caller owns it. */
 async function runAsGroupOwner<T>(
   operation: string,
   uid: string,
   groupId: string,
+  collection: "habits" | "meetings",
   change: (
     transaction: Transaction,
-    habitsRef: CollectionReference,
+    collectionRef: CollectionReference,
   ) => Promise<T>,
 ): Promise<T> {
   const groupRef = db.collection("groups").doc(groupId);
@@ -588,11 +589,11 @@ async function runAsGroupOwner<T>(
       ) {
         throw new HttpsError(
           "permission-denied",
-          "Only the group owner can manage group habits.",
+          `Only the group owner can manage group ${collection}.`,
         );
       }
 
-      return change(transaction, groupRef.collection("habits"));
+      return change(transaction, groupRef.collection(collection));
     });
   } catch (error) {
     if (error instanceof HttpsError) {
@@ -603,29 +604,30 @@ async function runAsGroupOwner<T>(
 
     throw new HttpsError(
       "internal",
-      "The group habit could not be changed. Please try again.",
+      "Your change could not be saved. Please try again.",
     );
   }
 }
 
-async function requireHabit(
+async function requireExisting(
   transaction: Transaction,
-  habitRef: DocumentReference,
+  ref: DocumentReference,
+  label: "habit" | "meeting",
 ): Promise<DocumentSnapshot> {
-  const habit = await transaction.get(habitRef);
+  const snapshot = await transaction.get(ref);
 
-  if (!habit.exists) {
-    throw new HttpsError("not-found", "This group habit no longer exists.");
+  if (!snapshot.exists) {
+    throw new HttpsError("not-found", `This group ${label} no longer exists.`);
   }
 
-  return habit;
+  return snapshot;
 }
 
 function requireSignedIn(uid: string | undefined): string {
   if (!uid) {
     throw new HttpsError(
       "unauthenticated",
-      "Sign in before managing group habits.",
+      "Sign in before managing a group.",
     );
   }
 
@@ -644,6 +646,7 @@ export const createGroupHabit = onCall(
       "createGroupHabit",
       uid,
       groupId,
+      "habits",
       async (transaction, habitsRef) => {
         const existing = await transaction.get(habitsRef);
 
@@ -692,9 +695,10 @@ export const updateGroupHabit = onCall(
       "updateGroupHabit",
       uid,
       groupId,
+      "habits",
       async (transaction, habitsRef) => {
         const habitRef = habitsRef.doc(habitId);
-        await requireHabit(transaction, habitRef);
+        await requireExisting(transaction, habitRef, "habit");
 
         transaction.update(habitRef, {
           title,
@@ -728,9 +732,10 @@ export const setGroupHabitArchived = onCall(
       "setGroupHabitArchived",
       uid,
       groupId,
+      "habits",
       async (transaction, habitsRef) => {
         const habitRef = habitsRef.doc(habitId);
-        const habit = await requireHabit(transaction, habitRef);
+        const habit = await requireExisting(transaction, habitRef, "habit");
 
         // Repeating a request must not add or move an active period.
         if (habit.get("isArchived") === archived) {
@@ -771,9 +776,10 @@ export const deleteGroupHabit = onCall(
       "deleteGroupHabit",
       uid,
       groupId,
+      "habits",
       async (transaction, habitsRef) => {
         const habitRef = habitsRef.doc(habitId);
-        const habit = await requireHabit(transaction, habitRef);
+        const habit = await requireExisting(transaction, habitRef, "habit");
         const createdAt = habit.get("createdAt") as Timestamp;
 
         if (Date.now() - createdAt.toMillis() > GROUP_HABIT_DELETE_WINDOW_MS) {
@@ -787,6 +793,207 @@ export const deleteGroupHabit = onCall(
         transaction.delete(habitRef);
 
         return {habitId};
+      },
+    );
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Group meetings
+//
+// Stored at groups/{groupId}/meetings/{meetingId}. Members may read them; only
+// the functions below may write them. Cancelled meetings are kept, so members
+// can see that a meeting they expected is off.
+// ---------------------------------------------------------------------------
+
+const MAX_UPCOMING_MEETINGS = 50;
+const MAX_MEETING_LEAD_MS = 2 * 366 * 24 * 60 * 60 * 1000;
+const UTC_TIME_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+interface MeetingDetails {
+  title: string;
+  location: string | null;
+  notes: string | null;
+  startsAt: Timestamp;
+}
+
+function optionalText(
+  input: Record<string, unknown>,
+  field: "location" | "notes",
+  maxLength: number,
+): string | null {
+  const value = input[field] ?? null;
+
+  if (value !== null && typeof value !== "string") {
+    throw new HttpsError("invalid-argument", `Meeting ${field} must be text.`);
+  }
+
+  const text = value?.trim() ?? "";
+
+  if (text.length > maxLength) {
+    throw new HttpsError(
+      "invalid-argument",
+      `Meeting ${field} must contain no more than ${maxLength} characters.`,
+    );
+  }
+
+  return text === "" ? null : text;
+}
+
+function validateMeeting(input: Record<string, unknown>): MeetingDetails {
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+
+  if (title.length < 1 || title.length > 100) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Meeting topic must contain between 1 and 100 characters.",
+    );
+  }
+
+  const startsAt =
+    typeof input.startsAt === "string" && UTC_TIME_PATTERN.test(input.startsAt)
+      ? Date.parse(input.startsAt)
+      : NaN;
+
+  if (Number.isNaN(startsAt)) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Provide a valid meeting date and time.",
+    );
+  }
+
+  return {
+    title,
+    location: optionalText(input, "location", 200),
+    notes: optionalText(input, "notes", 1000),
+    startsAt: Timestamp.fromMillis(startsAt),
+  };
+}
+
+function requireUpcoming(startsAt: Timestamp): void {
+  const lead = startsAt.toMillis() - Date.now();
+
+  if (lead <= 0 || lead > MAX_MEETING_LEAD_MS) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Choose a meeting time in the next two years.",
+    );
+  }
+}
+
+export const createGroupMeeting = onCall(
+  async (request): Promise<{meetingId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const details = validateMeeting(input);
+    requireUpcoming(details.startsAt);
+
+    return runAsGroupOwner(
+      "createGroupMeeting",
+      uid,
+      groupId,
+      "meetings",
+      async (transaction, meetingsRef) => {
+        const now = Timestamp.now();
+        const upcoming = await transaction.get(
+          meetingsRef.where("startsAt", ">", now),
+        );
+
+        if (upcoming.size >= MAX_UPCOMING_MEETINGS) {
+          throw new HttpsError(
+            "failed-precondition",
+            `A group can have at most ${MAX_UPCOMING_MEETINGS} upcoming ` +
+              "meetings.",
+          );
+        }
+
+        const meetingRef = meetingsRef.doc();
+
+        transaction.create(meetingRef, {
+          ...details,
+          isCancelled: false,
+          createdAt: now,
+          updatedAt: now,
+        });
+
+        return {meetingId: meetingRef.id};
+      },
+    );
+  },
+);
+
+export const updateGroupMeeting = onCall(
+  async (request): Promise<{meetingId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const meetingId = requireDocumentId(input, "meetingId");
+    const details = validateMeeting(input);
+
+    return runAsGroupOwner(
+      "updateGroupMeeting",
+      uid,
+      groupId,
+      "meetings",
+      async (transaction, meetingsRef) => {
+        const meetingRef = meetingsRef.doc(meetingId);
+        const meeting = await requireExisting(
+          transaction,
+          meetingRef,
+          "meeting",
+        );
+        const previousStart = meeting.get("startsAt") as Timestamp;
+
+        // Details can still be corrected once a meeting has started.
+        if (!details.startsAt.isEqual(previousStart)) {
+          requireUpcoming(details.startsAt);
+        }
+
+        transaction.update(meetingRef, {
+          ...details,
+          updatedAt: Timestamp.now(),
+        });
+
+        return {meetingId};
+      },
+    );
+  },
+);
+
+export const setGroupMeetingCancelled = onCall(
+  async (request): Promise<{meetingId: string}> => {
+    const uid = requireSignedIn(request.auth?.uid);
+
+    const input = requireInput(request.data);
+    const groupId = requireDocumentId(input, "groupId");
+    const meetingId = requireDocumentId(input, "meetingId");
+    const cancelled = input.cancelled;
+
+    if (typeof cancelled !== "boolean") {
+      throw new HttpsError(
+        "invalid-argument",
+        "Say whether the meeting should be cancelled.",
+      );
+    }
+
+    return runAsGroupOwner(
+      "setGroupMeetingCancelled",
+      uid,
+      groupId,
+      "meetings",
+      async (transaction, meetingsRef) => {
+        const meetingRef = meetingsRef.doc(meetingId);
+        await requireExisting(transaction, meetingRef, "meeting");
+
+        transaction.update(meetingRef, {
+          isCancelled: cancelled,
+          updatedAt: Timestamp.now(),
+        });
+
+        return {meetingId};
       },
     );
   },
